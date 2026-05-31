@@ -6,6 +6,33 @@ OpenClaw speaks the **Model Context Protocol (MCP)** — an open standard that l
 
 > ClawHub hosts **3,200+ MCP skills** across dozens of categories *(ClawHub, Feb 2026)*.
 
+## Skill = MCP server
+
+On ClawHub the two concepts overlap: enabling a skill connects OpenClaw to that skill's MCP server and exposes its tools to the agent.
+
+```mermaid
+graph LR
+    SK["ClawHub skill"] --> MCP["MCP server"]
+    MCP --> TOOLS["Exposed tools"]
+    TOOLS --> AG["Your agent"]
+    MCP -. portable .-> OTHER["Also works in:<br/>Claude Desktop · Cursor · VS Code"]
+```
+
+## MCP connection lifecycle
+
+```mermaid
+sequenceDiagram
+    participant A as Agent (host)
+    participant M as MCP server
+    A->>M: initialize (handshake)
+    M-->>A: capabilities + tool list
+    A->>M: tools/list
+    M-->>A: tool schemas
+    A->>M: tools/call (with args)
+    M-->>A: result
+    Note over A,M: validated by OpenClaw's policy chain before execution
+```
+
 ## Tooling
 
 | Tool | Description | Link |

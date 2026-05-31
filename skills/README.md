@@ -2,7 +2,21 @@
 
 [← Back to main list](../README.md)
 
-**Skills** are modular capabilities for an OpenClaw agent, stored as a directory containing a `SKILL.md` metadata + instruction file. They can be **bundled** with OpenClaw, installed **globally**, or kept **per-workspace** (workspace skills take precedence). Every skill published on [ClawHub](https://clawhub.ai) is also an MCP server.
+**Skills** are modular capabilities for an OpenClaw agent, stored as a directory containing a `SKILL.md` file (YAML frontmatter + Markdown instructions). No SDK, compilation, or special runtime is required — a skill simply *teaches the agent a repeatable way to do something*. Every skill published on [ClawHub](https://clawhub.ai) is also an MCP server.
+
+> **Sources:** [Skills (docs)](https://docs.openclaw.ai/tools/skills), [Creating skills (docs)](https://docs.openclaw.ai/tools/creating-skills), [Skills config (docs)](https://docs.openclaw.ai/tools/skills-config), [LumaDock build guide](https://lumadock.com/tutorials/build-custom-openclaw-skills), [DigitalOcean — what are skills](https://www.digitalocean.com/resources/articles/what-are-openclaw-skills).
+
+## Contents
+
+- [Where to find skills](#where-to-find-skills)
+- [Skill anatomy](#skill-anatomy)
+- [Resolution & precedence](#resolution--precedence)
+- [Discovery vs. injection](#discovery-vs-injection)
+- [Install flow](#install-flow)
+- [Installing safely](#installing-safely)
+- [Categories](#categories)
+- [Top-ranked skills](#top-ranked-skills-community-tested-2026)
+- [Build your own](#build-your-own)
 
 ## Where to find skills
 
@@ -11,6 +25,84 @@
 | [ClawHub](https://clawhub.ai) | Official registry — **13,700+ skills** *(ClawHub, late Feb 2026)*. Vector-embedding search, version history, reviews, VirusTotal badges. |
 | [clawskills.sh](https://clawskills.sh) | Curated discovery front-end. |
 | [VoltAgent/awesome-openclaw-skills](https://github.com/VoltAgent/awesome-openclaw-skills) | 5,400+ filtered, categorized skills. |
+
+## Skill anatomy
+
+A skill is just a folder with a `SKILL.md`. Group folders are organizational only — the skill is named by its frontmatter, so `name: hello-world` is invoked as `/hello-world`.
+
+```mermaid
+graph TD
+    DIR["skills/hello-world/"] --> MD["SKILL.md"]
+    MD --> FM["YAML frontmatter<br/>name · description · (when-to-use)"]
+    MD --> BODY["Markdown instructions<br/>(how the agent performs the task)"]
+    DIR -. optional .-> EXTRA["helper files / scripts / assets"]
+```
+
+Minimal `SKILL.md`:
+
+```markdown
+---
+name: hello-world
+description: A simple skill that says hello.
+---
+
+When the user asks for a greeting, respond warmly and include their name
+if you know it. Keep it to one sentence.
+```
+
+Plugins can ship skills by listing `skills` directories in `openclaw.plugin.json` (paths relative to the plugin root). Plugin skills load when the plugin is enabled and follow the normal precedence rules.
+
+## Resolution & precedence
+
+Roots are searched **in order**; first match wins. Workspace beats managed beats bundled.
+
+```mermaid
+flowchart TD
+    S["Resolve /name"] --> W1["&lt;workspace&gt;/skills"]
+    W1 -- miss --> W2["&lt;workspace&gt;/.agents/skills"]
+    W2 -- miss --> H1["~/.agents/skills"]
+    H1 -- miss --> H2["~/.openclaw/skills (managed/local)"]
+    H2 -- miss --> B["bundled skills"]
+    B -- miss --> EX["skills.load.extraDirs"]
+    W1 -- hit --> USE["Use skill"]
+    W2 -- hit --> USE
+    H1 -- hit --> USE
+    H2 -- hit --> USE
+    B -- hit --> USE
+    EX -- hit --> USE
+```
+
+| Scope | Location | Visible to |
+|---|---|---|
+| Per-agent / workspace | `<workspace>/skills` | That agent only |
+| Shared / managed (`--global`) | `~/.openclaw/skills` | All local agents (unless an allowlist narrows it) |
+| Bundled | ships with OpenClaw | All agents |
+
+## Discovery vs. injection
+
+OpenClaw **discovers** every available skill, but does **not** inject them all into every prompt — only the skill(s) relevant to the current turn are injected, protecting latency, cost, and model quality.
+
+```mermaid
+flowchart LR
+    ALL["All discovered skills"] --> SEL{"Relevant to this turn?"}
+    SEL -- yes --> INJ["Inject into system prompt"]
+    SEL -- no --> SKIP["Left out (still discoverable)"]
+    INJ --> MODEL["→ Model"]
+```
+
+## Install flow
+
+```mermaid
+flowchart LR
+    F["Find on ClawHub"] --> SCAN{"VirusTotal badge?"}
+    SCAN -- no --> CAUTION["Review source carefully / sandbox"]
+    SCAN -- yes --> INST["openclaw skills install &lt;name&gt;<br/>(--global for shared)"]
+    CAUTION --> INST
+    INST --> AUDIT["openclaw security audit --fix"]
+    AUDIT --> USE["/name available to agent"]
+```
+
+> `openclaw skills install` defaults to the **active workspace** `skills/`. Add `--global` to install into `~/.openclaw/skills` (shared with all local agents).
 
 ## Installing safely
 
@@ -62,17 +154,28 @@
 ### Meta / self-optimization
 - **Self-Improving Agent** — automatically optimizes cost and speed of your workflows.
 
-## Recommended starter set
+## Top-ranked skills (community-tested, 2026)
 
-**Google Workspace + Notion + Exa Search + Self-Improving Agent** — covers the highest-frequency time-sinks (inbox, knowledge, research, and ongoing cost/speed optimization).
+| Skill | Category | Why it ranks |
+|---|---|---|
+| GOG / Google Workspace | Productivity | One integration for the whole Google suite. |
+| Browser / Web automation | Automation | The workhorse — browse, extract, act. |
+| Exa Search | Research | High-quality semantic search. |
+| Notion | Knowledge | Living knowledge base. |
+| knowledge-base | Knowledge | URL/PDF/tweet/YouTube ingestion + semantic recall. |
+| Self-Improving Agent | Meta | Auto cost/speed tuning. |
 
-## Building your own skill
+**Recommended starter set:** Google Workspace + Notion + Exa Search + Self-Improving Agent.
 
-A minimal skill is a folder with a `SKILL.md`:
+## Build your own
 
+```mermaid
+flowchart LR
+    A["mkdir skills/my-skill"] --> B["write SKILL.md<br/>(frontmatter + instructions)"]
+    B --> C["test: /my-skill in chat"]
+    C --> D{"Reusable?"}
+    D -- yes --> E["move to ~/.openclaw/skills (--global)<br/>or publish to ClawHub"]
+    D -- no --> F["keep per-workspace"]
 ```
-my-skill/
-└── SKILL.md   # metadata (name, description, when-to-use) + tool instructions
-```
 
-See the official [docs](https://docs.openclaw.ai) and the [agent-skills](https://github.com/openclaw/agent-skills) canonical examples.
+See the official [Creating skills](https://docs.openclaw.ai/tools/creating-skills) guide and the [agent-skills](https://github.com/openclaw/agent-skills) canonical examples.

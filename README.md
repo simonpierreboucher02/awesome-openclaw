@@ -34,8 +34,12 @@ If you maintain an OpenClaw project, **[add it via PR](CONTRIBUTING.md)**.
 
 - [OpenClaw at a Glance](#openclaw-at-a-glance)
 - [Ecosystem Map](#-ecosystem-map)
+- [How OpenClaw Works](#how-openclaw-works)
+- [Quick Start](#quick-start)
+- [Core Concepts](#core-concepts)
 - [OpenClaw Core](#openclaw-core)
 - [Official Federation Projects](#official-federation-projects)
+- [Model Providers](#model-providers)
 - [OpenClaw Skills](#openclaw-skills)
 - [OpenClaw MCP Servers](#openclaw-mcp-servers)
 - [OpenClaw Deployments](#openclaw-deployments)
@@ -105,7 +109,83 @@ graph TD
     RT <--> HUB
 ```
 
-> More diagrams: [architectures/](architectures/) — security architecture, deployment topologies, and business-automation reference designs.
+> More diagrams: [architectures/](architectures/) — **17 charts** covering ports, the execution pipeline, sessions, providers, sub-agents, cron, Canvas, nodes, skill precedence, security, and deployment.
+
+---
+
+## How OpenClaw Works
+
+OpenClaw is a **hub-and-spoke** system. One always-on **Gateway** (default port `18789`) is the control plane between every channel and the **Agent Runtime**, which runs the AI loop. **Canvas** runs in a separate process (default port `18793`) for isolation.
+
+```mermaid
+flowchart TD
+    A["Channel adapter receives message"] --> B["Gateway routes to (or creates) session"]
+    B --> C["Assemble system prompt<br/>IDENTITY.md · SOUL.md · TOOLS.md<br/>+ relevant skills + memory"]
+    C --> D["Pi Agent: context + tool registry"]
+    D --> E["Model streams response"]
+    E --> F{"Tool call?"}
+    F -- yes --> G["Policy chain<br/>(sandbox · allow/deny · scope)"]
+    G --> H["Execute tool<br/>browser · exec · fetch · canvas · cron …"]
+    H --> I["Result back to model"]
+    I --> E
+    F -- no --> J["Stream answer to channel"]
+    J --> K["Append to session JSONL"]
+```
+
+**Key runtime facts** (documented defaults, Feb 2026 — all configurable):
+
+| Concept | Detail |
+|---|---|
+| Gateway port | `18789` — WebSocket RPC + HTTP APIs (incl. **OpenAI-compatible** endpoints) + Control UI |
+| Canvas port | `18793` — separate process; agent-writable A2UI content |
+| Sessions | Owned by Gateway; append-only JSONL at `~/.openclaw/agents/<id>/sessions/` |
+| Cron | Runs **inside** the Gateway — no Gateway, no scheduled jobs |
+| Sub-agents | Run in their own session, return a **summary**, keep main chat responsive |
+| Skill injection | Skills are *discovered* but only the **relevant** ones are injected per turn |
+
+> Full breakdown with 17 diagrams: [architectures/README.md](architectures/README.md) · concept glossary: [Core Concepts](#core-concepts).
+
+---
+
+## Quick Start
+
+```bash
+# 1. Install (Node 20+). Also available via Homebrew / Docker / Nix.
+npm install -g openclaw
+
+# 2. Guided setup — pick a model provider + key, connect a channel, enable skills
+openclaw onboard
+
+# 3. Run the Gateway (use a daemon for 24/7 cron + channels)
+openclaw gateway
+
+# 4. Verify your setup
+openclaw doctor
+```
+
+**Core CLI:** `openclaw onboard` · `openclaw gateway` · `openclaw agent` · `openclaw pairing` · `openclaw doctor` · `openclaw models set <provider/model>` · `openclaw security audit --fix`
+
+> Deployment options (Docker, Pi, VPS, Nix, Ansible): [deployments/README.md](deployments/README.md). Harden before exposing to a network: [security/README.md](security/README.md).
+
+---
+
+## Core Concepts
+
+| Concept | One-liner |
+|---|---|
+| **Gateway** | Single always-on control plane (sessions, channels, events, cron). |
+| **Agent Runtime** | The AI loop: assemble context → model → tools → persist. |
+| **Agent** | An isolated identity with its own workspace + sessions (run many). |
+| **Session** | Conversation-state boundary; append-only JSONL transcript. |
+| **Channel** | A messaging surface, implemented as a plugin. |
+| **Tool** | First-class capability: `browser`, `exec`, `read`/`write`, `web_search`, `web_fetch`, `canvas`, `cron`, `sessions`. |
+| **Skill** | A `SKILL.md` folder teaching a repeatable task; also an MCP server. |
+| **Provider** | A pluggable, runtime-swappable model backend. |
+| **Canvas / A2UI** | Agent-driven visual workspace (separate process). |
+| **Node** | A paired companion app (macOS menu-bar, iOS/Android). |
+| **Memory** | Local RAG-lite SQLite index over your Markdown. |
+
+> Full glossary, file paths, tool mind-map, and onboarding flow: [categories/core-concepts.md](categories/core-concepts.md).
 
 ---
 
@@ -218,6 +298,36 @@ OpenClaw is a **federation of ~70 open-source projects** that share a runtime, a
 
 ---
 
+## Model Providers
+
+OpenClaw is **model-agnostic** — a provider plugin system lets you register and **swap models at runtime**, and run different models for different tasks.
+
+```mermaid
+flowchart TD
+    T["Incoming task"] --> C{"Complexity / stakes?"}
+    C -- "routine / high-volume" --> CHEAP["Local (Ollama $0) · DeepSeek · Grok mini"]
+    C -- "daily assistant" --> MID["Claude Sonnet · GPT mid-tier"]
+    C -- "high-stakes" --> TOP["Claude Opus · GPT flagship"]
+```
+
+| Provider | Auth | Cost note (2026 list prices — verify!) |
+|---|---|---|
+| Anthropic (Claude) | API token / Claude CLI | Opus 4.5 ~$15/$75 · Sonnet 4.6 ~$3/$15 per 1M tok |
+| OpenAI (GPT/Codex) | API key | Varies by model |
+| DeepSeek | API key / local | V3 ~$0.27/$1.10 per 1M tok |
+| Google Gemini | API key | Large context |
+| Grok (xAI) | API key | 4.1 mini ~$0.20/$0.50 per 1M tok |
+| **Ollama (local)** | `OLLAMA_API_KEY` | **$0** — auto-detected at `127.0.0.1:11434` |
+
+```bash
+openclaw models set deepseek/deepseek-chat      # cloud
+openclaw models set ollama/deepseek-r1:14b       # local
+```
+
+> Full pricing table, config, and routing strategy: [categories/model-providers.md](categories/model-providers.md).
+
+---
+
 ## OpenClaw Skills
 
 **Skills** are modular capabilities stored as directories with a `SKILL.md` metadata file. They can be bundled, installed globally, or stored per-workspace (workspace skills take precedence). Every skill on **ClawHub** is also an **MCP server**.
@@ -313,6 +423,8 @@ OpenClaw ships a **RAG-lite local memory**: SQLite-backed, chunks your Markdown 
 | **Postgres memory** | Scaling memory beyond local SQLite. | [write-up](https://medium.com/@C.Dalrymple/customising-my-openclaw-instance-with-rag-retrieval-augmented-generation-0a4fc933c639) |
 
 > ⚠️ Skills can write to `MEMORY.md` / `SOUL.md` — these are persistence vectors abused during ClawHavoc. Audit them. See [Security](#openclaw-security).
+>
+> 📊 Ingestion/retrieval diagrams + scaling options: [categories/memory.md](categories/memory.md).
 
 ---
 

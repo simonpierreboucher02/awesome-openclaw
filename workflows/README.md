@@ -80,6 +80,33 @@ Itineraries, place lookups, bookings.
 - **Skills:** goplaces, Browser, Calendar
 - **Cost:** Medium · **Complexity:** 🟡
 
+```mermaid
+flowchart LR
+    REQ["Trip request"] --> PL["goplaces lookups"]
+    PL --> OPT["Compare options (Browser)"]
+    OPT --> ITIN["Build itinerary"]
+    ITIN --> CAL["Add to Calendar"]
+    CAL --> NOTIFY["Confirm in chat"]
+```
+
+---
+
+## Orchestration pattern: a fan-out research desk 🔴
+
+For heavy tasks, the main agent delegates to **sub-agents** (each in its own session) and synthesizes their summaries — keeping your chat responsive.
+
+```mermaid
+flowchart TD
+    M["Main agent"] --> S1["Sub-agent: search web"]
+    M --> S2["Sub-agent: read internal KB"]
+    M --> S3["Sub-agent: check calendar/email"]
+    S1 --> SUM["Summaries"]
+    S2 --> SUM
+    S3 --> SUM
+    SUM --> M
+    M --> ANS["Synthesized answer + saved to KB"]
+```
+
 ---
 
 ## Workflow template
